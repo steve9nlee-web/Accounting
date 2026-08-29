@@ -1,7 +1,7 @@
-package com.accounting.quote.excel
+package com.quotation.app.excel
 
 import android.content.Context
-import com.accounting.quote.db.Db
+import com.quotation.app.db.Db
 import java.io.File
 
 /**

@@ -1,4 +1,4 @@
-package com.accounting.quote
+package com.quotation.app
 
 import android.annotation.SuppressLint
 import android.os.Bundle
@@ -7,9 +7,9 @@ import android.widget.ListView
 import android.widget.TextView
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
-import com.accounting.quote.db.Db
-import com.accounting.quote.db.QuoteRow
-import com.accounting.quote.excel.Book
+import com.quotation.app.db.Db
+import com.quotation.app.db.QuoteRow
+import com.quotation.app.excel.Book
 
 class HistoryActivity : AppCompatActivity() {
 

@@ -1,4 +1,4 @@
-package com.accounting.quote.db
+package com.quotation.app.db
 
 import android.content.ContentValues
 import android.content.Context

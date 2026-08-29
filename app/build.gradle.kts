@@ -4,11 +4,11 @@ plugins {
 }
 
 android {
-    namespace = "com.accounting.quote"
+    namespace = "com.quotation.app"
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.accounting.quote"
+        applicationId = "com.quotation.app"
         minSdk = 26
         targetSdk = 34
         versionCode = 1

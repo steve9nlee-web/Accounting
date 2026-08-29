@@ -1,4 +1,4 @@
-package com.accounting.quote
+package com.quotation.app
 
 import android.annotation.SuppressLint
 import android.content.Intent
@@ -13,10 +13,10 @@ import android.widget.Spinner
 import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
-import com.accounting.quote.db.Db
-import com.accounting.quote.db.QuoteRow
-import com.accounting.quote.drive.DriveSync
-import com.accounting.quote.excel.Book
+import com.quotation.app.db.Db
+import com.quotation.app.db.QuoteRow
+import com.quotation.app.drive.DriveSync
+import com.quotation.app.excel.Book
 import com.google.android.gms.auth.UserRecoverableAuthException
 import com.google.android.gms.auth.api.signin.GoogleSignIn
 import com.google.android.gms.auth.api.signin.GoogleSignInClient

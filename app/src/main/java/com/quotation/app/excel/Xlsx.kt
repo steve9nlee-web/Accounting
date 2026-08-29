@@ -1,4 +1,4 @@
-package com.accounting.quote.excel
+package com.quotation.app.excel
 
 import java.io.File
 import java.io.FileOutputStream

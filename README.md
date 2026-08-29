@@ -10,7 +10,7 @@ An Android app for building service quotations. Each quotation line item capture
 
 …each with its own **Unit Price** (and Qty; Amount = Unit Price × Qty — for hourly billing put the hours in Qty). The app totals the quotation, assigns a quote number (`QyyyyMMdd-001`, `-002`, …), and saves every line item **row by row** into an Excel workbook **`Quotations.xlsx`** that is synced to a **Google Drive folder named `Quotations`**.
 
-The Drive file is uploaded once and then updated in place on every sync, so its link stays stable. A local copy is kept on the device under `Android/data/com.accounting.quote/files/Quotations/`. The workbook has one row per saved line item and a **TOTAL row with a live `SUM()` formula** at the bottom — readable by Excel, Google Sheets and LibreOffice.
+The Drive file is uploaded once and then updated in place on every sync, so its link stays stable. A local copy is kept on the device under `Android/data/com.quotation.app/files/Quotations/`. The workbook has one row per saved line item and a **TOTAL row with a live `SUM()` formula** at the bottom — readable by Excel, Google Sheets and LibreOffice.
 
 ## Using the app
 
@@ -36,7 +36,7 @@ The app uses Google Sign-In with the `drive.file` scope (it can only touch files
 1. Go to [Google Cloud Console](https://console.cloud.google.com/) → create a project (e.g. "Quotation").
 2. **APIs & Services → Library** → enable **Google Drive API**.
 3. **APIs & Services → Credentials → Create credentials → OAuth client ID → Android**:
-   - Package name: `com.accounting.quote`
+   - Package name: `com.quotation.app`
    - SHA-1: the fingerprint of the certificate that signed your APK.
      - For the CI-built debug APK, the signing key is the debug keystore of the machine that built it; the simplest path is to build once in Android Studio and run `./gradlew signingReport` to read your local debug SHA-1, then install that build.
 4. **OAuth consent screen** → External → add your Google account as a test user.

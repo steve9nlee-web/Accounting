@@ -1,0 +1,808 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
+<title>AP Ledger</title>
+<style>
+  :root{
+    --brand:#1f3d7a; --brand-dark:#152c5b; --accent:#9cc0ff;
+    --bg:#f2f4f7; --card:#ffffff; --line:#dee3ec; --text:#1b2333; --muted:#5c6b85;
+    --red:#b3261e; --amber:#9a6b00; --green:#1d7a43;
+  }
+  *{box-sizing:border-box; margin:0; padding:0;}
+  body{font-family:system-ui,Roboto,sans-serif; background:var(--bg); color:var(--text); font-size:14px;}
+  header{background:var(--brand); color:#fff; padding:12px 16px; position:sticky; top:0; z-index:20;}
+  header h1{font-size:17px; font-weight:600;}
+  header .co{font-size:12px; opacity:.85;}
+  nav{display:flex; overflow-x:auto; background:var(--brand-dark); position:sticky; top:44px; z-index:19; -webkit-overflow-scrolling:touch;}
+  nav button{flex:0 0 auto; background:none; border:none; color:#ccd9f2; padding:11px 13px; font-size:13px; white-space:nowrap; border-bottom:3px solid transparent;}
+  nav button.active{color:#fff; border-bottom-color:var(--accent); font-weight:600;}
+  main{padding:12px; padding-bottom:80px; max-width:1100px; margin:0 auto;}
+  .card{background:var(--card); border:1px solid var(--line); border-radius:10px; padding:14px; margin-bottom:12px;}
+  .card h2{font-size:15px; margin-bottom:10px; color:var(--brand-dark);}
+  .row{display:flex; gap:8px; flex-wrap:wrap; align-items:center;}
+  .grow{flex:1;}
+  .btn{background:var(--brand); color:#fff; border:none; border-radius:8px; padding:9px 14px; font-size:13px; font-weight:600;}
+  .btn.sec{background:#e6ebf4; color:var(--brand-dark);}
+  .btn.danger{background:var(--red);}
+  .btn.small{padding:5px 9px; font-size:12px; border-radius:6px;}
+  .btn:disabled{opacity:.5;}
+  label{display:block; font-size:12px; color:var(--muted); margin:8px 0 3px; font-weight:600;}
+  input,select,textarea{width:100%; border:1px solid var(--line); border-radius:8px; padding:8px 10px; font-size:14px; background:#fff; color:var(--text);}
+  textarea{min-height:56px;}
+  .tablewrap{overflow-x:auto; border:1px solid var(--line); border-radius:8px;}
+  table{border-collapse:collapse; width:100%; min-width:640px; background:#fff;}
+  th{background:#eef1f7; color:var(--brand-dark); text-align:left; font-size:12px; padding:8px; border-bottom:1px solid var(--line); white-space:nowrap;}
+  td{padding:8px; border-bottom:1px solid #eef1f0; font-size:13px; vertical-align:top;}
+  td.num, th.num{text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums;}
+  tr.total td{font-weight:700; background:#e8edf7; border-top:2px solid var(--brand); font-size:13px;}
+  .pill{display:inline-block; padding:2px 8px; border-radius:99px; font-size:11px; font-weight:700;}
+  .pill.open{background:#fff3d6; color:var(--amber);}
+  .pill.paid{background:#dcf2e3; color:var(--green);}
+  .pill.partial{background:#dbeafe; color:#1d4ed8;}
+  .pill.overdue{background:#fde2e0; color:var(--red);}
+  .pill.in{background:#dcf2e3; color:var(--green);}
+  .pill.out{background:#fde2e0; color:var(--red);}
+  .stat{flex:1 1 130px; background:var(--card); border:1px solid var(--line); border-radius:10px; padding:12px;}
+  .stat .v{font-size:18px; font-weight:700; color:var(--brand-dark); margin-top:4px; font-variant-numeric:tabular-nums;}
+  .stat .l{font-size:11px; color:var(--muted); font-weight:600; text-transform:uppercase;}
+  .modal-bg{position:fixed; inset:0; background:rgba(12,20,35,.5); z-index:50; display:flex; align-items:flex-start; justify-content:center; padding:14px; overflow-y:auto;}
+  .modal{background:#fff; border-radius:12px; padding:16px; width:100%; max-width:560px; margin:10px 0 40px;}
+  .modal h3{font-size:15px; color:var(--brand-dark); margin-bottom:6px;}
+  .items-tbl input{padding:6px;}
+  .muted{color:var(--muted); font-size:12px;}
+  .right{text-align:right;}
+  #toast{position:fixed; bottom:16px; left:50%; transform:translateX(-50%); background:#123; color:#fff; padding:10px 18px; border-radius:99px; font-size:13px; z-index:99; opacity:0; transition:opacity .25s; pointer-events:none; max-width:90%;}
+  #toast.show{opacity:1;}
+  .actions{white-space:nowrap;}
+  .grid2{display:grid; grid-template-columns:1fr 1fr; gap:0 10px;}
+  @media (max-width:480px){ .grid2{grid-template-columns:1fr;} }
+</style>
+</head>
+<body>
+<header>
+  <h1>AP Ledger — Accounts Payable</h1>
+  <div class="co" id="hdrCompany"></div>
+</header>
+<nav id="nav"></nav>
+<main id="main"></main>
+<div id="toast"></div>
+
+<script>
+"use strict";
+/* ============================= STATE ============================= */
+const KEY = "ap_ledger_v1";
+const blank = () => ({
+  settings:{company:"My Company", address:"", currency:"$", taxRate:0, scriptUrl:"", lastSync:""},
+  counters:{SUP:1, PINV:1, PAY:1, CN:1, DN:1, OUT:1},
+  suppliers:[], invoices:[], payments:[], creditNotes:[], debitNotes:[], stockOuts:[]
+});
+let db = load();
+function load(){
+  try{ const raw = localStorage.getItem(KEY); if(raw){ const d = JSON.parse(raw); return Object.assign(blank(), d); } }catch(e){}
+  return blank();
+}
+function save(){ localStorage.setItem(KEY, JSON.stringify(db)); scheduleAutoSync(); }
+
+/* ============================= HELPERS ============================= */
+const $$ = id => document.getElementById(id);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2,7);
+const today = () => new Date().toISOString().slice(0,10);
+const esc = s => String(s==null?"":s).replace(/[&<>"']/g, c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+const num = v => { const n = parseFloat(v); return isNaN(n)?0:n; };
+const round2 = n => Math.round((n + Number.EPSILON)*100)/100;
+function fmt(n){ n = round2(num(n)); return db.settings.currency + " " + n.toLocaleString("en-US",{minimumFractionDigits:2, maximumFractionDigits:2}); }
+function fmtQty(n){ n = num(n); return n.toLocaleString("en-US",{maximumFractionDigits:3}); }
+function fmtPlain(n){ return round2(num(n)); }
+function nextNo(prefix){
+  const year = new Date().getFullYear();
+  const n = db.counters[prefix]||1;
+  db.counters[prefix] = n+1;
+  return prefix + "-" + year + "-" + String(n).padStart(4,"0");
+}
+function toast(msg){ const t=$$("toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(t._h); t._h=setTimeout(()=>t.classList.remove("show"), 2600); }
+function addDays(dateStr, days){ const d = new Date(dateStr+"T00:00:00"); d.setDate(d.getDate()+num(days)); return d.toISOString().slice(0,10); }
+function daysBetween(a,b){ return Math.floor((new Date(b+"T00:00:00") - new Date(a+"T00:00:00"))/86400000); }
+const supById = id => db.suppliers.find(s=>s.id===id);
+const supName = id => { const s=supById(id); return s?s.name:"(deleted)"; };
+
+/* ============================= CALCULATIONS ============================= */
+function docSubtotal(doc){ return round2((doc.items||[]).reduce((s,it)=>s+num(it.qty)*num(it.price),0)); }
+function docTax(doc){ return round2(docSubtotal(doc)*num(doc.taxRate)/100); }
+function docTotal(doc){ return round2(docSubtotal(doc)+docTax(doc)); }
+function invoiceCredits(invNo){ // payments + credit notes allocated against this supplier invoice (reduce what we owe)
+  const p = db.payments.filter(x=>x.invoiceNo===invNo).reduce((s,x)=>s+num(x.amount),0);
+  const c = db.creditNotes.filter(x=>x.invoiceNo===invNo).reduce((s,x)=>s+num(x.amount),0);
+  return round2(p+c);
+}
+function invoiceDebits(invNo){ return round2(db.debitNotes.filter(x=>x.invoiceNo===invNo).reduce((s,x)=>s+num(x.amount),0)); }
+function invoiceBalance(inv){ return round2(docTotal(inv) + invoiceDebits(inv.no) - invoiceCredits(inv.no)); }
+function invoiceStatus(inv){
+  const bal = invoiceBalance(inv);
+  if(bal <= 0.004) return "Paid";
+  if(invoiceCredits(inv.no) > 0) return daysBetween(inv.dueDate, today())>0 ? "Overdue" : "Partial";
+  return daysBetween(inv.dueDate, today())>0 ? "Overdue" : "Open";
+}
+function unallocatedCredits(supplierId){ // on-account payments/CNs not tied to an invoice
+  const p = db.payments.filter(x=>x.supplierId===supplierId && !x.invoiceNo).reduce((s,x)=>s+num(x.amount),0);
+  const c = db.creditNotes.filter(x=>x.supplierId===supplierId && !x.invoiceNo).reduce((s,x)=>s+num(x.amount),0);
+  return round2(p+c);
+}
+function unallocatedDebits(supplierId){
+  return round2(db.debitNotes.filter(x=>x.supplierId===supplierId && !x.invoiceNo).reduce((s,x)=>s+num(x.amount),0));
+}
+function supplierOutstanding(supplierId){ // how much we owe this supplier
+  const inv = db.invoices.filter(i=>i.supplierId===supplierId).reduce((s,i)=>s+invoiceBalance(i),0);
+  return round2(inv + unallocatedDebits(supplierId) - unallocatedCredits(supplierId));
+}
+/* Aging: per-invoice open balances, on-account payments/credits applied oldest-first (FIFO) */
+function agingForSupplier(supplierId, asOf){
+  const buckets = [0,0,0,0,0]; // current, 1-30, 31-60, 61-90, 90+
+  let credit = 0, debitExtra = 0;
+  // only count transactions up to asOf
+  const paysBefore = f => db.payments.filter(x=>x.supplierId===supplierId && x.date<=asOf && f(x)).reduce((s,x)=>s+num(x.amount),0);
+  const cnsBefore  = f => db.creditNotes.filter(x=>x.supplierId===supplierId && x.date<=asOf && f(x)).reduce((s,x)=>s+num(x.amount),0);
+  const dnsBefore  = f => db.debitNotes.filter(x=>x.supplierId===supplierId && x.date<=asOf && f(x)).reduce((s,x)=>s+num(x.amount),0);
+  credit = paysBefore(x=>!x.invoiceNo) + cnsBefore(x=>!x.invoiceNo);
+  debitExtra = dnsBefore(x=>!x.invoiceNo);
+  const invs = db.invoices.filter(i=>i.supplierId===supplierId && i.date<=asOf)
+    .map(i=>{
+      const allocated = paysBefore(x=>x.invoiceNo===i.no) + cnsBefore(x=>x.invoiceNo===i.no);
+      const extra = dnsBefore(x=>x.invoiceNo===i.no);
+      return {inv:i, bal: round2(docTotal(i)+extra-allocated)};
+    })
+    .filter(x=>x.bal>0.004)
+    .sort((a,b)=>a.inv.date<b.inv.date?-1:1);
+  for(const x of invs){
+    let bal = x.bal;
+    if(credit>0){ const use=Math.min(credit,bal); bal=round2(bal-use); credit=round2(credit-use); }
+    if(bal<=0.004) continue;
+    const od = daysBetween(x.inv.dueDate, asOf);
+    const b = od<=0?0 : od<=30?1 : od<=60?2 : od<=90?3 : 4;
+    buckets[b] = round2(buckets[b]+bal);
+  }
+  if(debitExtra>0){
+    let d = debitExtra;
+    if(credit>0){ const use=Math.min(credit,d); d=round2(d-use); credit=round2(credit-use); }
+    buckets[0]=round2(buckets[0]+d);
+  }
+  if(credit>0) buckets[0]=round2(buckets[0]-credit); // credit balance (prepayment) shows as negative in Current
+  return buckets;
+}
+/* Statement ledger: all AP transactions of a supplier, chronological.
+   credit = increases what we owe (invoice, debit note); debit = reduces it (payment, credit note). */
+function ledgerRows(supplierId){
+  const rows = [];
+  db.invoices.filter(i=>i.supplierId===supplierId).forEach(i=>rows.push({date:i.date, type:"Invoice", no:i.no, ref:i.supplierInvNo||"", debit:0, credit:docTotal(i)}));
+  db.debitNotes.filter(x=>x.supplierId===supplierId).forEach(x=>rows.push({date:x.date, type:"Debit Note", no:x.no, ref:x.invoiceNo||"", debit:0, credit:num(x.amount)}));
+  db.payments.filter(x=>x.supplierId===supplierId).forEach(x=>rows.push({date:x.date, type:"Payment", no:x.no, ref:x.invoiceNo||x.method, debit:num(x.amount), credit:0}));
+  db.creditNotes.filter(x=>x.supplierId===supplierId).forEach(x=>rows.push({date:x.date, type:"Credit Note", no:x.no, ref:x.invoiceNo||"", debit:num(x.amount), credit:0}));
+  rows.sort((a,b)=> a.date===b.date ? (a.no<b.no?-1:1) : (a.date<b.date?-1:1));
+  return rows;
+}
+
+/* ============================= STOCK CONTROL ============================= */
+/* Stock IN comes from supplier invoice line items; stock OUT from issue records. */
+const itemKey = it => ((it.code||"").trim() || (it.desc||"").trim()).toUpperCase();
+function stockItems(){
+  const map = {};
+  db.invoices.forEach(inv=>(inv.items||[]).forEach(it=>{
+    const k = itemKey(it); if(!k || num(it.qty)<=0) return;
+    const o = map[k] || (map[k]={code:(it.code||"").trim(), desc:(it.desc||"").trim(), qtyIn:0, qtyOut:0, costTotal:0});
+    o.qtyIn = round2(o.qtyIn + num(it.qty));
+    o.costTotal = round2(o.costTotal + num(it.qty)*num(it.price));
+    if((it.desc||"").trim()) o.desc = (it.desc||"").trim();
+    if((it.code||"").trim()) o.code = (it.code||"").trim();
+  }));
+  db.stockOuts.forEach(so=>{
+    const k = itemKey(so); if(!k) return;
+    const o = map[k] || (map[k]={code:(so.code||"").trim(), desc:(so.desc||"").trim(), qtyIn:0, qtyOut:0, costTotal:0});
+    o.qtyOut = round2(o.qtyOut + num(so.qty));
+  });
+  return Object.keys(map).sort().map(k=>{
+    const o = map[k];
+    const avg = o.qtyIn>0 ? o.costTotal/o.qtyIn : 0;
+    const onHand = round2(o.qtyIn - o.qtyOut);
+    return {key:k, code:o.code, desc:o.desc, qtyIn:o.qtyIn, qtyOut:o.qtyOut, onHand,
+            avgCost:round2(avg), value:round2(onHand*avg)};
+  });
+}
+function stockOnHand(key){ const it = stockItems().find(x=>x.key===key); return it?it.onHand:0; }
+function stockMovements(){
+  const rows = [];
+  db.invoices.forEach(inv=>(inv.items||[]).forEach(it=>{
+    if(!itemKey(it) || num(it.qty)<=0) return;
+    rows.push({date:inv.date, type:"IN", ref:inv.no, source:supName(inv.supplierId), code:(it.code||"").trim(),
+      desc:(it.desc||"").trim(), qtyIn:num(it.qty), qtyOut:0, cost:num(it.price), value:round2(num(it.qty)*num(it.price)), notes:""});
+  }));
+  db.stockOuts.forEach(so=>{
+    rows.push({date:so.date, type:"OUT", ref:so.no, source:so.reason||"", code:(so.code||"").trim(),
+      desc:(so.desc||"").trim(), qtyIn:0, qtyOut:num(so.qty), cost:"", value:"", notes:so.notes||""});
+  });
+  rows.sort((a,b)=> a.date===b.date ? (a.ref<b.ref?-1:1) : (a.date<b.date?-1:1));
+  return rows;
+}
+
+/* ============================= NAVIGATION ============================= */
+const TABS = [
+  ["dash","Dashboard"], ["suppliers","Suppliers"], ["invoices","Supplier Invoices"],
+  ["stock","Stock Control"], ["payments","Payments"], ["notes","Credit / Debit Notes"],
+  ["aging","Aging"], ["statement","Statement"], ["settings","Settings"]
+];
+let currentTab = "dash";
+function renderNav(){
+  $$("nav").innerHTML = TABS.map(([id,label])=>`<button class="${id===currentTab?'active':''}" onclick="go('${id}')">${label}</button>`).join("");
+}
+function go(tab){ currentTab = tab; renderNav(); render(); window.scrollTo(0,0); }
+function render(){
+  $$("hdrCompany").textContent = db.settings.company || "";
+  const r = {dash:renderDash, suppliers:renderSuppliers, invoices:renderInvoices, stock:renderStock,
+             payments:renderPayments, notes:renderNotes, aging:renderAging, statement:renderStatement, settings:renderSettings};
+  $$("main").innerHTML = r[currentTab]();
+  if(currentTab==="aging") runAging();
+  if(currentTab==="statement") runStatement();
+}
+
+/* ============================= MODAL ============================= */
+function openModal(html){ closeModal(); const bg=document.createElement("div"); bg.className="modal-bg"; bg.id="modalBg";
+  bg.innerHTML = `<div class="modal">${html}</div>`;
+  bg.addEventListener("click", e=>{ if(e.target===bg) closeModal(); });
+  document.body.appendChild(bg); }
+function closeModal(){ const m=$$("modalBg"); if(m) m.remove(); }
+
+/* ============================= DASHBOARD ============================= */
+function renderDash(){
+  const outstanding = db.suppliers.reduce((s,c)=>s+supplierOutstanding(c.id),0);
+  const overdue = db.invoices.filter(i=>invoiceStatus(i)==="Overdue").reduce((s,i)=>s+invoiceBalance(i),0);
+  const month = today().slice(0,7);
+  const purchases = db.invoices.filter(i=>i.date.slice(0,7)===month).reduce((s,i)=>s+docTotal(i),0);
+  const paid = db.payments.filter(p=>p.date.slice(0,7)===month).reduce((s,p)=>s+num(p.amount),0);
+  const stockValue = stockItems().reduce((s,it)=>s+it.value,0);
+  const recent = db.invoices.slice().sort((a,b)=>a.date<b.date?1:-1).slice(0,8);
+  return `
+  <div class="row">
+    <div class="stat"><div class="l">Total Payable</div><div class="v">${fmt(outstanding)}</div></div>
+    <div class="stat"><div class="l">Overdue</div><div class="v" style="color:var(--red)">${fmt(overdue)}</div></div>
+    <div class="stat"><div class="l">Purchases This Month</div><div class="v">${fmt(purchases)}</div></div>
+    <div class="stat"><div class="l">Paid This Month</div><div class="v" style="color:var(--green)">${fmt(paid)}</div></div>
+    <div class="stat"><div class="l">Stock Value</div><div class="v">${fmt(stockValue)}</div></div>
+  </div>
+  <div class="card"><h2>Recent Supplier Invoices</h2>
+    ${recent.length? tableWrap(`
+      <tr><th>No</th><th>Date</th><th>Supplier</th><th class="num">Total</th><th class="num">Balance</th><th>Status</th></tr>
+      ${recent.map(i=>`<tr><td>${esc(i.no)}</td><td>${i.date}</td><td>${esc(supName(i.supplierId))}</td>
+        <td class="num">${fmt(docTotal(i))}</td><td class="num">${fmt(invoiceBalance(i))}</td><td>${statusPill(invoiceStatus(i))}</td></tr>`).join("")}
+    `):`<div class="muted">No supplier invoices yet. Start by adding a supplier, then record a supplier invoice.</div>`}
+  </div>
+  <div class="card"><h2>Quick Actions</h2><div class="row">
+    <button class="btn" onclick="supplierForm()">+ Supplier</button>
+    <button class="btn" onclick="invoiceForm()">+ Supplier Invoice</button>
+    <button class="btn" onclick="paymentForm()">+ Payment</button>
+    <button class="btn" onclick="stockOutForm()">− Stock Out</button>
+    <button class="btn sec" onclick="syncNow()">⇧ Sync to Google Drive</button>
+  </div></div>`;
+}
+function statusPill(s){ const cls={Paid:"paid",Open:"open",Partial:"partial",Overdue:"overdue",IN:"in",OUT:"out"}[s]||"open"; return `<span class="pill ${cls}">${s}</span>`; }
+function tableWrap(inner){ return `<div class="tablewrap"><table>${inner}</table></div>`; }
+
+/* ============================= SUPPLIERS ============================= */
+function renderSuppliers(){
+  let totLimit=0, totOut=0;
+  const rows = db.suppliers.map(c=>{
+    const out = supplierOutstanding(c.id); totLimit+=num(c.creditLimit); totOut+=out;
+    return `<tr><td>${esc(c.code)}</td><td><b>${esc(c.name)}</b><div class="muted">${esc(c.phone||"")} ${esc(c.email||"")}</div></td>
+      <td>${esc(c.terms)}d</td><td class="num">${fmt(c.creditLimit)}</td>
+      <td class="num" style="${out>num(c.creditLimit)&&num(c.creditLimit)>0?'color:var(--red);font-weight:700':''}">${fmt(out)}</td>
+      <td class="actions"><button class="btn small sec" onclick="supplierForm('${c.id}')">Edit</button>
+      <button class="btn small danger" onclick="delSupplier('${c.id}')">Del</button></td></tr>`;
+  }).join("");
+  return `<div class="card"><div class="row"><h2 class="grow">Supplier Database (${db.suppliers.length})</h2>
+    <button class="btn" onclick="supplierForm()">+ New Supplier</button></div>
+    ${tableWrap(`<tr><th>Code</th><th>Supplier</th><th>Terms</th><th class="num">Credit Limit</th><th class="num">We Owe</th><th></th></tr>
+    ${rows}
+    <tr class="total"><td colspan="3">TOTAL</td><td class="num">${fmt(totLimit)}</td><td class="num">${fmt(totOut)}</td><td></td></tr>`)}
+  </div>`;
+}
+function supplierForm(id){
+  const c = id ? supById(id) : {terms:30, creditLimit:0};
+  openModal(`<h3>${id?"Edit":"New"} Supplier</h3>
+    <label>Company / Supplier Name *</label><input id="f_name" value="${esc(c.name||"")}">
+    <div class="grid2">
+      <div><label>Contact Person</label><input id="f_contact" value="${esc(c.contact||"")}"></div>
+      <div><label>Phone</label><input id="f_phone" value="${esc(c.phone||"")}"></div>
+      <div><label>Email</label><input id="f_email" value="${esc(c.email||"")}"></div>
+      <div><label>Credit Terms (days)</label><input id="f_terms" type="number" value="${esc(c.terms)}"></div>
+      <div><label>Credit Limit</label><input id="f_limit" type="number" step="0.01" value="${esc(c.creditLimit)}"></div>
+      <div><label>Bank / Payment Details</label><input id="f_bank" value="${esc(c.bank||"")}"></div>
+    </div>
+    <label>Address</label><textarea id="f_addr">${esc(c.address||"")}</textarea>
+    <div class="row" style="margin-top:12px; justify-content:flex-end">
+      <button class="btn sec" onclick="closeModal()">Cancel</button>
+      <button class="btn" onclick="saveSupplier('${id||""}')">Save</button></div>`);
+}
+function saveSupplier(id){
+  const name = $$("f_name").value.trim();
+  if(!name) return toast("Supplier name is required");
+  const data = {name, contact:$$("f_contact").value.trim(), phone:$$("f_phone").value.trim(),
+    email:$$("f_email").value.trim(), terms:num($$("f_terms").value), creditLimit:num($$("f_limit").value),
+    bank:$$("f_bank").value.trim(), address:$$("f_addr").value.trim()};
+  if(id){ Object.assign(supById(id), data); }
+  else { db.suppliers.push(Object.assign({id:uid(), code:nextNo("SUP").replace(/-\d{4}-/,"-"), createdAt:today()}, data)); }
+  save(); closeModal(); render(); toast("Supplier saved");
+}
+function delSupplier(id){
+  const used = db.invoices.some(i=>i.supplierId===id)||db.payments.some(p=>p.supplierId===id);
+  if(used) return toast("Cannot delete: supplier has transactions");
+  if(!confirm("Delete this supplier?")) return;
+  db.suppliers = db.suppliers.filter(c=>c.id!==id); save(); render();
+}
+
+/* ============================= LINE-ITEM EDITOR ============================= */
+function itemsEditor(items){
+  window._items = (items&&items.length?items:[{code:"",desc:"",qty:1,price:0}]).map(it=>({code:it.code||"",desc:it.desc,qty:it.qty,price:it.price}));
+  return `<label>Line Items (each received item goes into Stock Control)</label>
+  <div class="tablewrap"><table class="items-tbl" style="min-width:500px" id="itemsTbl"></table></div>
+  <div style="margin-top:6px"><button class="btn small sec" onclick="addItemRow()">+ Add Line</button></div>
+  <div class="right" style="margin-top:8px" id="itemsTotals"></div>`;
+}
+function drawItems(){
+  $$("itemsTbl").innerHTML = `<tr><th style="width:90px">Item Code</th><th>Description</th><th class="num" style="width:70px">Qty</th><th class="num" style="width:100px">Unit Cost</th><th class="num" style="width:90px">Amount</th><th></th></tr>` +
+    window._items.map((it,i)=>`<tr>
+      <td><input value="${esc(it.code)}" oninput="_items[${i}].code=this.value"></td>
+      <td><input value="${esc(it.desc)}" oninput="_items[${i}].desc=this.value"></td>
+      <td><input type="number" step="any" value="${esc(it.qty)}" oninput="_items[${i}].qty=this.value; itemTotals()"></td>
+      <td><input type="number" step="0.01" value="${esc(it.price)}" oninput="_items[${i}].price=this.value; itemTotals()"></td>
+      <td class="num" id="amt${i}">${fmt(num(it.qty)*num(it.price))}</td>
+      <td><button class="btn small danger" onclick="_items.splice(${i},1);drawItems();itemTotals()">×</button></td></tr>`).join("");
+  itemTotals();
+}
+function addItemRow(){ window._items.push({code:"",desc:"",qty:1,price:0}); drawItems(); }
+function itemTotals(){
+  const sub = window._items.reduce((s,it)=>s+num(it.qty)*num(it.price),0);
+  const tax = sub*num($$("f_tax").value)/100;
+  window._items.forEach((it,i)=>{ const el=$$("amt"+i); if(el) el.textContent = fmt(num(it.qty)*num(it.price)); });
+  $$("itemsTotals").innerHTML = `Subtotal: <b>${fmt(sub)}</b> &nbsp; Tax: <b>${fmt(tax)}</b> &nbsp; Total: <b style="font-size:16px">${fmt(sub+tax)}</b>`;
+}
+function supplierSelect(id, selected){
+  return `<select id="${id}">${db.suppliers.map(c=>`<option value="${c.id}" ${c.id===selected?"selected":""}>${esc(c.name)}</option>`).join("")}</select>`;
+}
+
+/* ============================= SUPPLIER INVOICES ============================= */
+function renderInvoices(){
+  let tTot=0,tPaid=0,tBal=0;
+  const rows = db.invoices.slice().sort((a,b)=>a.no<b.no?1:-1).map(i=>{
+    const tot=docTotal(i), cr=invoiceCredits(i.no), bal=invoiceBalance(i);
+    tTot+=tot; tPaid+=cr; tBal+=bal;
+    return `<tr><td>${esc(i.no)}${i.supplierInvNo?`<div class="muted">supp. ref ${esc(i.supplierInvNo)}</div>`:""}</td>
+      <td>${i.date}<div class="muted">due ${i.dueDate}</div></td><td>${esc(supName(i.supplierId))}</td>
+      <td class="num">${fmt(tot)}</td><td class="num">${fmt(cr)}</td><td class="num"><b>${fmt(bal)}</b></td>
+      <td>${statusPill(invoiceStatus(i))}</td>
+      <td class="actions"><button class="btn small sec" onclick="invoiceForm('${i.id}')">Edit</button>
+      <button class="btn small danger" onclick="delDoc('invoices','${i.id}')">Del</button></td></tr>`;
+  }).join("");
+  return `<div class="card"><div class="row"><h2 class="grow">Supplier Invoices (${db.invoices.length})</h2>
+    <button class="btn" onclick="invoiceForm()">+ New Supplier Invoice</button></div>
+    <div class="muted" style="margin-bottom:8px">Record every invoice received from a supplier. Line items with a quantity are added to Stock Control automatically.</div>
+    ${tableWrap(`<tr><th>No / Ref</th><th>Date / Due</th><th>Supplier</th><th class="num">Total</th><th class="num">Paid / Credited</th><th class="num">Balance</th><th>Status</th><th></th></tr>
+    ${rows}<tr class="total"><td colspan="3">TOTAL</td><td class="num">${fmt(tTot)}</td><td class="num">${fmt(tPaid)}</td><td class="num">${fmt(tBal)}</td><td colspan="2"></td></tr>`)}
+  </div>`;
+}
+function invoiceForm(id){
+  if(!db.suppliers.length) return toast("Add a supplier first");
+  const i = id ? db.invoices.find(x=>x.id===id) : {date:today(), taxRate:db.settings.taxRate, items:[]};
+  if(!id){ const c=db.suppliers[0]; i.dueDate = addDays(today(), c?c.terms:30); }
+  openModal(`<h3>${id?"Edit "+esc(i.no):"New Supplier Invoice"}</h3>
+    <label>Supplier *</label>${supplierSelect("f_sup", i.supplierId)}
+    <div class="grid2">
+      <div><label>Supplier's Invoice No.</label><input id="f_supinv" value="${esc(i.supplierInvNo||"")}"></div>
+      <div><label>Invoice Date</label><input id="f_date" type="date" value="${i.date}" onchange="autoDue()"></div>
+      <div><label>Due Date</label><input id="f_due" type="date" value="${i.dueDate}"></div>
+      <div><label>Tax %</label><input id="f_tax" type="number" step="0.01" value="${esc(i.taxRate)}" oninput="itemTotals()"></div>
+    </div>
+    ${itemsEditor(i.items)}
+    <label>Notes</label><textarea id="f_notes">${esc(i.notes||"")}</textarea>
+    <div class="row" style="margin-top:12px; justify-content:flex-end">
+      <button class="btn sec" onclick="closeModal()">Cancel</button>
+      <button class="btn" onclick="saveInvoice('${id||""}')">Save</button></div>`);
+  $$("f_sup").addEventListener("change", autoDue);
+  drawItems();
+}
+function autoDue(){
+  const c = supById($$("f_sup").value);
+  if(c && $$("f_date").value) $$("f_due").value = addDays($$("f_date").value, c.terms);
+}
+function saveInvoice(id){
+  const items = window._items.filter(it=>(it.desc||"").trim()||(it.code||"").trim()||num(it.qty)*num(it.price)!==0);
+  if(!items.length) return toast("Add at least one line item");
+  const data = {supplierId:$$("f_sup").value, supplierInvNo:$$("f_supinv").value.trim(), date:$$("f_date").value,
+    dueDate:$$("f_due").value, taxRate:num($$("f_tax").value), items, notes:$$("f_notes").value.trim()};
+  if(id){ Object.assign(db.invoices.find(x=>x.id===id), data); }
+  else { db.invoices.push(Object.assign({id:uid(), no:nextNo("PINV")}, data)); }
+  save(); closeModal(); render(); toast("Supplier invoice saved — stock updated");
+}
+function delDoc(coll, id){
+  const doc = db[coll].find(x=>x.id===id);
+  if(coll==="invoices" && (invoiceCredits(doc.no)>0 || invoiceDebits(doc.no)>0)) return toast("Cannot delete: payments/notes are applied to this invoice");
+  if(!confirm("Delete "+doc.no+"?")) return;
+  db[coll] = db[coll].filter(x=>x.id!==id); save(); render();
+}
+
+/* ============================= STOCK CONTROL ============================= */
+function renderStock(){
+  const items = stockItems();
+  let tIn=0,tOut=0,tHand=0,tVal=0;
+  const balRows = items.map(it=>{
+    tIn+=it.qtyIn; tOut+=it.qtyOut; tHand+=it.onHand; tVal+=it.value;
+    return `<tr><td>${esc(it.code||"—")}</td><td><b>${esc(it.desc||it.code)}</b></td>
+      <td class="num">${fmtQty(it.qtyIn)}</td><td class="num">${fmtQty(it.qtyOut)}</td>
+      <td class="num" style="${it.onHand<0?'color:var(--red);font-weight:700':''}"><b>${fmtQty(it.onHand)}</b></td>
+      <td class="num">${fmt(it.avgCost)}</td><td class="num"><b>${fmt(it.value)}</b></td></tr>`;
+  }).join("");
+  let mIn=0,mOut=0,mVal=0;
+  const movRows = stockMovements().map(m=>{
+    mIn+=m.qtyIn; mOut+=m.qtyOut; mVal+=num(m.value);
+    return `<tr><td>${m.date}</td><td>${statusPill(m.type)}</td><td>${esc(m.ref)}<div class="muted">${esc(m.source)}</div></td>
+      <td>${esc(m.code||"—")}</td><td>${esc(m.desc)}</td>
+      <td class="num">${m.qtyIn?fmtQty(m.qtyIn):"—"}</td><td class="num">${m.qtyOut?fmtQty(m.qtyOut):"—"}</td>
+      <td class="num">${m.cost===""?"—":fmt(m.cost)}</td><td class="num">${m.value===""?"—":fmt(m.value)}</td></tr>`;
+  }).join("");
+  const soRows = db.stockOuts.slice().sort((a,b)=>a.no<b.no?1:-1).map(so=>`
+    <tr><td>${esc(so.no)}</td><td>${so.date}</td><td>${esc(so.code||"—")}</td><td>${esc(so.desc)}</td>
+    <td class="num">${fmtQty(so.qty)}</td><td>${esc(so.reason||"")}</td>
+    <td class="actions"><button class="btn small sec" onclick="stockOutForm('${so.id}')">Edit</button>
+    <button class="btn small danger" onclick="delStockOut('${so.id}')">Del</button></td></tr>`).join("");
+  return `
+  <div class="card"><div class="row"><h2 class="grow">Stock Balance (${items.length} items)</h2>
+    <button class="btn" onclick="stockOutForm()">− Stock Out / Issue</button></div>
+    <div class="muted" style="margin-bottom:8px">Stock IN comes automatically from supplier invoice line items (weighted average cost). Record stock OUT below when goods are issued, sold or written off.</div>
+    ${tableWrap(`<tr><th>Item Code</th><th>Description</th><th class="num">Qty In</th><th class="num">Qty Out</th><th class="num">On Hand</th><th class="num">Avg Cost</th><th class="num">Stock Value</th></tr>
+    ${balRows || `<tr><td colspan="7" class="muted">No stock yet — record a supplier invoice with line items.</td></tr>`}
+    <tr class="total"><td colspan="2">TOTAL</td><td class="num">${fmtQty(tIn)}</td><td class="num">${fmtQty(tOut)}</td><td class="num">${fmtQty(tHand)}</td><td></td><td class="num">${fmt(tVal)}</td></tr>`)}
+  </div>
+  <div class="card"><h2>Stock Out Records (${db.stockOuts.length})</h2>
+    ${tableWrap(`<tr><th>No</th><th>Date</th><th>Item Code</th><th>Description</th><th class="num">Qty</th><th>Reason</th><th></th></tr>
+    ${soRows || `<tr><td colspan="7" class="muted">No stock-out records yet.</td></tr>`}
+    <tr class="total"><td colspan="4">TOTAL ISSUED</td><td class="num">${fmtQty(db.stockOuts.reduce((s,x)=>s+num(x.qty),0))}</td><td colspan="2"></td></tr>`)}
+  </div>
+  <div class="card"><h2>Stock Movements</h2>
+    ${tableWrap(`<tr><th>Date</th><th>Type</th><th>Reference</th><th>Item Code</th><th>Description</th><th class="num">Qty In</th><th class="num">Qty Out</th><th class="num">Unit Cost</th><th class="num">Value</th></tr>
+    ${movRows || `<tr><td colspan="9" class="muted">No movements yet.</td></tr>`}
+    <tr class="total"><td colspan="5">TOTAL</td><td class="num">${fmtQty(mIn)}</td><td class="num">${fmtQty(mOut)}</td><td></td><td class="num">${fmt(mVal)}</td></tr>`)}
+  </div>`;
+}
+function stockOutForm(id){
+  const items = stockItems();
+  if(!items.length && !id) return toast("No stock yet — record a supplier invoice first");
+  const so = id ? db.stockOuts.find(x=>x.id===id) : {date:today(), qty:""};
+  const selKey = id ? itemKey(so) : items[0].key;
+  openModal(`<h3>${id?"Edit "+esc(so.no):"Stock Out / Issue"}</h3>
+    <label>Item *</label>
+    <select id="f_item">${items.map(it=>`<option value="${esc(it.key)}" ${it.key===selKey?"selected":""}>${esc((it.code?it.code+" — ":"")+(it.desc||it.code))} (on hand: ${fmtQty(it.onHand)})</option>`).join("")}</select>
+    <div class="grid2">
+      <div><label>Date</label><input id="f_date" type="date" value="${so.date}"></div>
+      <div><label>Quantity *</label><input id="f_qty" type="number" step="any" value="${esc(so.qty)}"></div>
+    </div>
+    <label>Reason</label><input id="f_reason" value="${esc(so.reason||"")}" placeholder="e.g. sold, used in production, damaged, returned to supplier">
+    <label>Notes</label><textarea id="f_notes">${esc(so.notes||"")}</textarea>
+    <div class="row" style="margin-top:12px; justify-content:flex-end">
+      <button class="btn sec" onclick="closeModal()">Cancel</button>
+      <button class="btn" onclick="saveStockOut('${id||""}')">Save</button></div>`);
+}
+function saveStockOut(id){
+  const qty = num($$("f_qty").value);
+  if(qty<=0) return toast("Enter a quantity");
+  const key = $$("f_item").value;
+  const item = stockItems().find(x=>x.key===key);
+  if(!item) return toast("Pick an item");
+  const prevQty = id ? num(db.stockOuts.find(x=>x.id===id).qty) : 0;
+  if(qty > item.onHand + prevQty + 0.0005) return toast("Only "+fmtQty(item.onHand+prevQty)+" on hand");
+  const data = {date:$$("f_date").value, code:item.code, desc:item.desc, qty,
+    reason:$$("f_reason").value.trim(), notes:$$("f_notes").value.trim()};
+  if(id){ Object.assign(db.stockOuts.find(x=>x.id===id), data); }
+  else { db.stockOuts.push(Object.assign({id:uid(), no:nextNo("OUT")}, data)); }
+  save(); closeModal(); render(); toast("Stock out recorded");
+}
+function delStockOut(id){
+  const so = db.stockOuts.find(x=>x.id===id);
+  if(!confirm("Delete "+so.no+"?")) return;
+  db.stockOuts = db.stockOuts.filter(x=>x.id!==id); save(); render();
+}
+
+/* ============================= PAYMENTS ============================= */
+function renderPayments(){
+  let tot=0;
+  const rows = db.payments.slice().sort((a,b)=>a.no<b.no?1:-1).map(p=>{
+    tot+=num(p.amount);
+    return `<tr><td>${esc(p.no)}</td><td>${p.date}</td><td>${esc(supName(p.supplierId))}</td>
+      <td>${esc(p.invoiceNo||"On Account")}</td><td>${esc(p.method)}${p.ref?`<div class="muted">${esc(p.ref)}</div>`:""}</td>
+      <td class="num"><b>${fmt(p.amount)}</b></td>
+      <td class="actions"><button class="btn small sec" onclick="paymentForm('${p.id}')">Edit</button>
+      <button class="btn small danger" onclick="delSimple('payments','${p.id}')">Del</button></td></tr>`;
+  }).join("");
+  return `<div class="card"><div class="row"><h2 class="grow">Supplier Payments (${db.payments.length})</h2>
+    <button class="btn" onclick="paymentForm()">+ Record Payment</button></div>
+    ${tableWrap(`<tr><th>No</th><th>Date</th><th>Supplier</th><th>Applied To</th><th>Method / Ref</th><th class="num">Amount</th><th></th></tr>
+    ${rows}<tr class="total"><td colspan="5">TOTAL PAID</td><td class="num">${fmt(tot)}</td><td></td></tr>`)}
+  </div>`;
+}
+function invoiceOptions(supplierId, selected){
+  const open = db.invoices.filter(i=>i.supplierId===supplierId && (invoiceBalance(i)>0.004 || i.no===selected));
+  return `<option value="">On Account (no specific invoice)</option>` +
+    open.map(i=>`<option value="${esc(i.no)}" ${i.no===selected?"selected":""}>${esc(i.no)} — balance ${fmt(invoiceBalance(i))}</option>`).join("");
+}
+function paymentForm(id){
+  if(!db.suppliers.length) return toast("Add a supplier first");
+  const p = id ? db.payments.find(x=>x.id===id) : {date:today(), method:"Bank Transfer", amount:""};
+  const supId = p.supplierId || db.suppliers[0].id;
+  openModal(`<h3>${id?"Edit "+esc(p.no):"Record Supplier Payment"}</h3>
+    <label>Supplier *</label>${supplierSelect("f_sup", supId)}
+    <label>Apply to Invoice</label><select id="f_inv">${invoiceOptions(supId, p.invoiceNo)}</select>
+    <div class="grid2">
+      <div><label>Date</label><input id="f_date" type="date" value="${p.date}"></div>
+      <div><label>Amount *</label><input id="f_amt" type="number" step="0.01" value="${esc(p.amount)}"></div>
+      <div><label>Method</label><select id="f_method">${["Bank Transfer","Cash","Cheque","Credit Card","Online / E-wallet","Other"].map(m=>`<option ${m===p.method?"selected":""}>${m}</option>`).join("")}</select></div>
+      <div><label>Reference No.</label><input id="f_ref" value="${esc(p.ref||"")}"></div>
+    </div>
+    <label>Notes</label><textarea id="f_notes">${esc(p.notes||"")}</textarea>
+    <div class="row" style="margin-top:12px; justify-content:flex-end">
+      <button class="btn sec" onclick="closeModal()">Cancel</button>
+      <button class="btn" onclick="savePayment('${id||""}')">Save</button></div>`);
+  $$("f_sup").addEventListener("change", ()=>{ $$("f_inv").innerHTML = invoiceOptions($$("f_sup").value); });
+}
+function savePayment(id){
+  const amount = num($$("f_amt").value);
+  if(amount<=0) return toast("Enter a payment amount");
+  const data = {supplierId:$$("f_sup").value, invoiceNo:$$("f_inv").value, date:$$("f_date").value,
+    amount, method:$$("f_method").value, ref:$$("f_ref").value.trim(), notes:$$("f_notes").value.trim()};
+  if(id){ Object.assign(db.payments.find(x=>x.id===id), data); }
+  else { db.payments.push(Object.assign({id:uid(), no:nextNo("PAY")}, data)); }
+  save(); closeModal(); render(); toast("Payment recorded");
+}
+function delSimple(coll, id){
+  const doc = db[coll].find(x=>x.id===id);
+  if(!confirm("Delete "+doc.no+"?")) return;
+  db[coll] = db[coll].filter(x=>x.id!==id); save(); render();
+}
+
+/* ============================= CREDIT / DEBIT NOTES ============================= */
+function renderNotes(){
+  const mk = (coll, title, kind) => {
+    let tot=0;
+    const rows = db[coll].slice().sort((a,b)=>a.no<b.no?1:-1).map(n=>{
+      tot+=num(n.amount);
+      return `<tr><td>${esc(n.no)}</td><td>${n.date}</td><td>${esc(supName(n.supplierId))}</td>
+        <td>${esc(n.invoiceNo||"On Account")}</td><td>${esc(n.reason||"")}</td><td class="num"><b>${fmt(n.amount)}</b></td>
+        <td class="actions"><button class="btn small sec" onclick="noteForm('${kind}','${n.id}')">Edit</button>
+        <button class="btn small danger" onclick="delSimple('${coll}','${n.id}')">Del</button></td></tr>`;
+    }).join("");
+    return `<div class="card"><div class="row"><h2 class="grow">${title} (${db[coll].length})</h2>
+      <button class="btn" onclick="noteForm('${kind}')">+ New ${kind==="CN"?"Credit":"Debit"} Note</button></div>
+      ${tableWrap(`<tr><th>No</th><th>Date</th><th>Supplier</th><th>Against Invoice</th><th>Reason</th><th class="num">Amount</th><th></th></tr>
+      ${rows}<tr class="total"><td colspan="5">TOTAL</td><td class="num">${fmt(tot)}</td><td></td></tr>`)}
+    </div>`;
+  };
+  return mk("creditNotes","Credit Notes (reduce what we owe the supplier)","CN") + mk("debitNotes","Debit Notes (increase what we owe the supplier)","DN");
+}
+function noteForm(kind, id){
+  if(!db.suppliers.length) return toast("Add a supplier first");
+  const coll = kind==="CN"?"creditNotes":"debitNotes";
+  const n = id ? db[coll].find(x=>x.id===id) : {date:today(), amount:""};
+  const supId = n.supplierId || db.suppliers[0].id;
+  const allInv = sid => `<option value="">On Account (no specific invoice)</option>` +
+    db.invoices.filter(i=>i.supplierId===sid).map(i=>`<option value="${esc(i.no)}" ${i.no===n.invoiceNo?"selected":""}>${esc(i.no)} — ${fmt(docTotal(i))}</option>`).join("");
+  openModal(`<h3>${id?"Edit "+esc(n.no):(kind==="CN"?"New Credit Note":"New Debit Note")}</h3>
+    <label>Supplier *</label>${supplierSelect("f_sup", supId)}
+    <label>Against Invoice</label><select id="f_inv">${allInv(supId)}</select>
+    <div class="grid2">
+      <div><label>Date</label><input id="f_date" type="date" value="${n.date}"></div>
+      <div><label>Amount *</label><input id="f_amt" type="number" step="0.01" value="${esc(n.amount)}"></div>
+    </div>
+    <label>Reason</label><input id="f_reason" value="${esc(n.reason||"")}" placeholder="${kind==="CN"?"e.g. goods returned to supplier, discount, overbilling":"e.g. undercharge, freight, price adjustment"}">
+    <div class="row" style="margin-top:12px; justify-content:flex-end">
+      <button class="btn sec" onclick="closeModal()">Cancel</button>
+      <button class="btn" onclick="saveNote('${kind}','${id||""}')">Save</button></div>`);
+  $$("f_sup").addEventListener("change", ()=>{ $$("f_inv").innerHTML = allInv($$("f_sup").value); });
+}
+function saveNote(kind, id){
+  const amount = num($$("f_amt").value);
+  if(amount<=0) return toast("Enter an amount");
+  const coll = kind==="CN"?"creditNotes":"debitNotes";
+  const data = {supplierId:$$("f_sup").value, invoiceNo:$$("f_inv").value, date:$$("f_date").value,
+    amount, reason:$$("f_reason").value.trim()};
+  if(id){ Object.assign(db[coll].find(x=>x.id===id), data); }
+  else { db[coll].push(Object.assign({id:uid(), no:nextNo(kind)}, data)); }
+  save(); closeModal(); render(); toast((kind==="CN"?"Credit":"Debit")+" note saved");
+}
+
+/* ============================= AGING ============================= */
+function renderAging(){
+  return `<div class="card"><div class="row"><h2 class="grow">Monthly Aging Report — Payables</h2>
+    <input id="agingDate" type="date" value="${today()}" style="width:160px" onchange="runAging()"></div>
+    <div id="agingOut" style="margin-top:10px"></div></div>`;
+}
+function runAging(){
+  const asOf = $$("agingDate").value || today();
+  const tot=[0,0,0,0,0]; let grand=0;
+  const rows = db.suppliers.map(c=>{
+    const b = agingForSupplier(c.id, asOf);
+    const t = round2(b.reduce((s,x)=>s+x,0));
+    if(Math.abs(t)<0.005 && b.every(x=>Math.abs(x)<0.005)) return "";
+    b.forEach((v,i)=>tot[i]=round2(tot[i]+v)); grand=round2(grand+t);
+    return `<tr><td><b>${esc(c.name)}</b></td>${b.map(v=>`<td class="num">${Math.abs(v)<0.005?"—":fmt(v)}</td>`).join("")}
+      <td class="num"><b>${fmt(t)}</b></td></tr>`;
+  }).join("");
+  $$("agingOut").innerHTML = tableWrap(`
+    <tr><th>Supplier</th><th class="num">Current</th><th class="num">1–30 days</th><th class="num">31–60 days</th><th class="num">61–90 days</th><th class="num">Over 90</th><th class="num">Total Owed</th></tr>
+    ${rows || `<tr><td colspan="7" class="muted">No outstanding balances as of ${asOf}.</td></tr>`}
+    <tr class="total"><td>TOTAL</td>${tot.map(v=>`<td class="num">${fmt(v)}</td>`).join("")}<td class="num">${fmt(grand)}</td></tr>`);
+}
+
+/* ============================= STATEMENT ============================= */
+function renderStatement(){
+  const m = today().slice(0,7);
+  return `<div class="card"><h2>Supplier Statement of Account</h2>
+    <div class="row">
+      <div class="grow"><label>Supplier</label>${db.suppliers.length?supplierSelect("stSup"):"<div class='muted'>Add a supplier first</div>"}</div>
+      <div><label>Month</label><input id="stMonth" type="month" value="${m}"></div>
+      <div><label>&nbsp;</label><button class="btn" onclick="runStatement()">Generate</button></div>
+    </div>
+    <div id="stOut" style="margin-top:12px"></div></div>`;
+}
+function runStatement(){
+  if(!db.suppliers.length) return;
+  const sid = $$("stSup").value, month = $$("stMonth").value;
+  if(!sid || !month) return;
+  const c = supById(sid);
+  const from = month+"-01", to = month+"-31";
+  const all = ledgerRows(sid);
+  let opening = 0;
+  all.filter(r=>r.date<from).forEach(r=>opening = round2(opening + r.credit - r.debit));
+  const inMonth = all.filter(r=>r.date>=from && r.date<=to);
+  let run = opening, tDeb=0, tCred=0;
+  const rows = inMonth.map(r=>{
+    run = round2(run + r.credit - r.debit); tDeb=round2(tDeb+r.debit); tCred=round2(tCred+r.credit);
+    return `<tr><td>${r.date}</td><td>${r.type}</td><td>${esc(r.no)}${r.ref?`<div class="muted">${esc(r.ref)}</div>`:""}</td>
+      <td class="num">${r.debit?fmt(r.debit):"—"}</td><td class="num">${r.credit?fmt(r.credit):"—"}</td>
+      <td class="num"><b>${fmt(run)}</b></td></tr>`;
+  }).join("");
+  $$("stOut").innerHTML = `
+    <div style="margin-bottom:8px"><b>${esc(c.name)}</b><div class="muted">${esc(c.address||"")}</div>
+    <div class="muted">Statement for ${month} · Terms: ${esc(c.terms)} days · Debit = payments/credits to supplier, Credit = invoices/charges</div></div>
+    ${tableWrap(`
+    <tr><th>Date</th><th>Type</th><th>Document</th><th class="num">Debit</th><th class="num">Credit</th><th class="num">Balance Owed</th></tr>
+    <tr><td>${from}</td><td colspan="2"><b>Opening Balance</b></td><td class="num">—</td><td class="num">—</td><td class="num"><b>${fmt(opening)}</b></td></tr>
+    ${rows || `<tr><td colspan="6" class="muted">No transactions in ${month}.</td></tr>`}
+    <tr class="total"><td colspan="3">TOTAL / CLOSING BALANCE</td><td class="num">${fmt(tDeb)}</td><td class="num">${fmt(tCred)}</td><td class="num">${fmt(run)}</td></tr>`)}`;
+}
+
+/* ============================= SETTINGS + SYNC ============================= */
+function renderSettings(){
+  const s = db.settings;
+  return `
+  <div class="card"><h2>Company Settings</h2>
+    <label>Company Name</label><input id="setCompany" value="${esc(s.company)}">
+    <label>Address</label><textarea id="setAddress">${esc(s.address)}</textarea>
+    <div class="grid2">
+      <div><label>Currency Symbol</label><input id="setCurrency" value="${esc(s.currency)}"></div>
+      <div><label>Default Tax Rate %</label><input id="setTax" type="number" step="0.01" value="${esc(s.taxRate)}"></div>
+    </div>
+    <div style="margin-top:12px"><button class="btn" onclick="saveSettings()">Save Settings</button></div>
+  </div>
+  <div class="card"><h2>Google Drive Sync</h2>
+    <div class="muted" style="margin-bottom:8px">Paste the Web App URL from your Google Apps Script deployment (see the README / setup guide).
+    Every record is written row-by-row into the Google Sheet <b>"AP"</b> in your Drive — one sheet per module — with a TOTAL row at the bottom that adds up the figures.</div>
+    <label>Apps Script Web App URL</label><input id="setUrl" value="${esc(s.scriptUrl)}" placeholder="https://script.google.com/macros/s/.../exec">
+    <div class="row" style="margin-top:12px">
+      <button class="btn" onclick="saveSettings(); syncNow()">⇧ Sync Now</button>
+    </div>
+    <div class="muted" style="margin-top:8px">Last successful sync: ${esc(s.lastSync||"never")}</div>
+  </div>
+  <div class="card"><h2>Backup / Restore</h2>
+    <div class="row">
+      <button class="btn sec" onclick="exportJson()">Export Data (JSON)</button>
+      <button class="btn sec" onclick="importJson()">Import Data</button>
+    </div>
+  </div>`;
+}
+function saveSettings(){
+  db.settings.company = $$("setCompany").value.trim();
+  db.settings.address = $$("setAddress").value.trim();
+  db.settings.currency = $$("setCurrency").value.trim() || "$";
+  db.settings.taxRate = num($$("setTax").value);
+  db.settings.scriptUrl = $$("setUrl") ? $$("setUrl").value.trim() : db.settings.scriptUrl;
+  save(); render(); toast("Settings saved");
+}
+function exportJson(){
+  openModal(`<h3>Export Data</h3><div class="muted">Copy this JSON and keep it somewhere safe:</div>
+    <textarea style="min-height:180px" readonly>${esc(JSON.stringify(db))}</textarea>
+    <div class="row" style="margin-top:10px; justify-content:flex-end"><button class="btn sec" onclick="closeModal()">Close</button></div>`);
+}
+function importJson(){
+  openModal(`<h3>Import Data</h3><div class="muted">Paste a previously exported JSON backup. This replaces all current data.</div>
+    <textarea id="impBox" style="min-height:180px"></textarea>
+    <div class="row" style="margin-top:10px; justify-content:flex-end">
+      <button class="btn sec" onclick="closeModal()">Cancel</button>
+      <button class="btn danger" onclick="doImport()">Replace Data</button></div>`);
+}
+function doImport(){
+  try{ const d = JSON.parse($$("impBox").value); if(!d.settings||!d.suppliers) throw 0;
+    db = Object.assign(blank(), d); save(); closeModal(); render(); toast("Data imported"); }
+  catch(e){ toast("Invalid backup JSON"); }
+}
+
+/* ---- build the row-by-row tables for the Google Sheet "AP" ---- */
+function buildSyncTables(){
+  const T = {};
+  T["Suppliers"] = { totals:[6,7],
+    headers:["Code","Supplier","Contact","Phone","Email","Terms (days)","Credit Limit","We Owe","Bank / Payment Details","Address"],
+    rows: db.suppliers.map(c=>[c.code,c.name,c.contact||"",c.phone||"",c.email||"",c.terms,fmtPlain(c.creditLimit),fmtPlain(supplierOutstanding(c.id)),c.bank||"",c.address||""]) };
+  const itemsStr = d => (d.items||[]).map(it=>`${it.code?"["+it.code+"] ":""}${it.desc} x${num(it.qty)} @${fmtPlain(it.price)}`).join("; ");
+  T["Supplier Invoices"] = { totals:[6,7,8,9,10],
+    headers:["Invoice No","Supplier's Inv No","Date","Due Date","Supplier","Items","Subtotal","Tax","Total","Paid/Credited","Balance","Status","Notes"],
+    rows: db.invoices.map(i=>[i.no,i.supplierInvNo||"",i.date,i.dueDate,supName(i.supplierId),itemsStr(i),docSubtotal(i),docTax(i),docTotal(i),invoiceCredits(i.no),invoiceBalance(i),invoiceStatus(i),i.notes||""]) };
+  T["Stock Movements"] = { totals:[5,6,8],
+    headers:["Date","Type","Reference","Source / Reason","Item Code","Qty In","Qty Out","Unit Cost","Value","Description","Notes"],
+    rows: stockMovements().map(m=>[m.date,m.type,m.ref,m.source,m.code,m.qtyIn||"",m.qtyOut||"",m.cost===""?"":fmtPlain(m.cost),m.value===""?"":fmtPlain(m.value),m.desc,m.notes]) };
+  T["Stock Balance"] = { totals:[2,3,4,6],
+    headers:["Item Code","Description","Qty In","Qty Out","On Hand","Avg Cost","Stock Value"],
+    rows: stockItems().map(it=>[it.code,it.desc,it.qtyIn,it.qtyOut,it.onHand,fmtPlain(it.avgCost),fmtPlain(it.value)]) };
+  T["Payments"] = { totals:[6],
+    headers:["Payment No","Date","Supplier","Applied To Invoice","Method","Reference","Amount","Notes"],
+    rows: db.payments.map(p=>[p.no,p.date,supName(p.supplierId),p.invoiceNo||"On Account",p.method,p.ref||"",fmtPlain(p.amount),p.notes||""]) };
+  T["Credit Notes"] = { totals:[5],
+    headers:["Credit Note No","Date","Supplier","Against Invoice","Reason","Amount"],
+    rows: db.creditNotes.map(n=>[n.no,n.date,supName(n.supplierId),n.invoiceNo||"On Account",n.reason||"",fmtPlain(n.amount)]) };
+  T["Debit Notes"] = { totals:[5],
+    headers:["Debit Note No","Date","Supplier","Against Invoice","Reason","Amount"],
+    rows: db.debitNotes.map(n=>[n.no,n.date,supName(n.supplierId),n.invoiceNo||"On Account",n.reason||"",fmtPlain(n.amount)]) };
+  const asOf = today();
+  T["Aging"] = { totals:[1,2,3,4,5,6],
+    headers:["Supplier (as of "+asOf+")","Current","1-30 Days","31-60 Days","61-90 Days","Over 90 Days","Total Owed"],
+    rows: db.suppliers.map(c=>{ const b=agingForSupplier(c.id,asOf); const t=round2(b.reduce((s,x)=>s+x,0));
+      return [c.name,b[0],b[1],b[2],b[3],b[4],t]; }).filter(r=>r.slice(1).some(v=>Math.abs(v)>0.004)) };
+  T["Statements"] = { totals:[4,5],
+    headers:["Supplier","Date","Type","Document No","Debit","Credit","Balance Owed"],
+    rows: db.suppliers.flatMap(c=>{ let run=0;
+      return ledgerRows(c.id).map(r=>{ run=round2(run+r.credit-r.debit);
+        return [c.name,r.date,r.type,r.no,r.debit||"",r.credit||"",run]; }); }) };
+  return T;
+}
+function bridgePost(url, body){
+  return new Promise((resolve,reject)=>{
+    if(window.AndroidBridge && AndroidBridge.postJson){
+      try{ resolve(AndroidBridge.postJson(url, body)); }catch(e){ reject(e); }
+    } else {
+      fetch(url, {method:"POST", headers:{"Content-Type":"text/plain;charset=utf-8"}, body})
+        .then(r=>r.text()).then(resolve).catch(reject);
+    }
+  });
+}
+let syncing = false;
+async function syncNow(){
+  const url = db.settings.scriptUrl;
+  if(!url) { toast("Set the Apps Script URL in Settings first"); go("settings"); return; }
+  if(syncing) return;
+  syncing = true; toast("Syncing to Google Drive…");
+  try{
+    const payload = JSON.stringify({action:"sync", company:db.settings.company, currency:db.settings.currency, tables:buildSyncTables()});
+    const resTxt = await bridgePost(url, payload);
+    let res; try{ res = JSON.parse(resTxt); }catch(e){ res = {ok:false, error:"Unexpected response — check the Web App URL and that deployment access is set to 'Anyone'"}; }
+    if(res.ok){ db.settings.lastSync = new Date().toLocaleString(); localStorage.setItem(KEY, JSON.stringify(db));
+      toast("✓ Synced to Google Sheet \"AP\""); if(currentTab==="settings") render(); }
+    else toast("Sync failed: "+(res.error||"unknown error"));
+  }catch(e){ toast("Sync failed: "+(e.message||e)); }
+  syncing = false;
+}
+let autoSyncTimer = null;
+function scheduleAutoSync(){
+  if(!db.settings.scriptUrl) return;
+  clearTimeout(autoSyncTimer);
+  autoSyncTimer = setTimeout(()=>{ syncNow(); }, 4000);
+}
+
+/* ============================= BOOT ============================= */
+renderNav(); render();
+</script>
+</body>
+</html>

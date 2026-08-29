@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent" android:layout_height="match_parent"
+    android:fillViewport="true">
+
+    <LinearLayout
+        android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:orientation="vertical" android:padding="20dp">
+
+        <TextView
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:text="General Ledger" android:textSize="28sp" android:textStyle="bold" />
+
+        <TextView
+            android:id="@+id/subtitle"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginBottom="16dp"
+            android:text="Books are saved as Excel files and synced to Google Drive / GL" />
+
+        <Button android:id="@+id/btnAccounts" style="@style/ModuleButton"
+            android:text="1.  Accounts Structure" />
+        <Button android:id="@+id/btnCashBook" style="@style/ModuleButton"
+            android:text="2.  Cash Book (Expenses)" />
+        <Button android:id="@+id/btnJournal" style="@style/ModuleButton"
+            android:text="3.  Journal Entry" />
+        <Button android:id="@+id/btnApAr" style="@style/ModuleButton"
+            android:text="4.  AP / AR Book" />
+        <Button android:id="@+id/btnBankRec" style="@style/ModuleButton"
+            android:text="5.  Bank Reconciliation" />
+
+        <View android:layout_width="match_parent" android:layout_height="1dp"
+            android:layout_marginTop="16dp" android:layout_marginBottom="16dp"
+            android:background="#33000000" />
+
+        <Button android:id="@+id/btnExport" style="@style/ModuleButton"
+            android:text="Export All Books to Excel" />
+        <Button android:id="@+id/btnSync" style="@style/ModuleButton"
+            android:text="Sync to Google Drive (GL folder)" />
+
+        <TextView
+            android:id="@+id/status"
+            android:layout_width="match_parent" android:layout_height="wrap_content"
+            android:layout_marginTop="12dp" android:textSize="13sp"
+            android:fontFamily="monospace" />
+    </LinearLayout>
+</ScrollView>

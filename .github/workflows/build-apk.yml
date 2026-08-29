@@ -5,6 +5,9 @@ on:
     branches: ["**"]
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -28,3 +31,18 @@ jobs:
         with:
           name: GeneralLedger-debug-apk
           path: app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Rename APK
+        run: cp app/build/outputs/apk/debug/app-debug.apk GeneralLedger.apk
+
+      - name: Publish APK to "gl-latest" release
+        if: github.ref_name == 'claude/general-ledger-apk-petjrk'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: gl-latest
+          name: General Ledger APK (latest)
+          body: >
+            Latest General Ledger app build. Download GeneralLedger.apk below
+            and install it on your Android phone (allow "install from unknown
+            sources" when prompted).
+          files: GeneralLedger.apk
